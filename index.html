@@ -55,8 +55,12 @@ button{cursor:pointer}
 #map{height:240px;margin:0 -18px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);background:var(--seafill);z-index:0;font-family:var(--ui)}
 .mapkey{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14.5px;color:var(--soft)}
 .mapkey li{display:flex;align-items:center;gap:7px}
+.mapkey li[hidden]{display:none}
 .mapkey b{color:var(--ink);font-weight:600}
 .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.mapkey .tip{flex-basis:100%;order:9;font-family:var(--water);font-style:italic;font-size:16px}
+.leaflet-popup-content{margin:8px}
+.leaflet-popup-content button{min-height:40px;font:600 15px var(--ui)}
 
 .read{display:grid;grid-template-columns:1fr 1fr;margin-top:16px}
 .read > div + div{border-left:1px solid var(--rule);padding-left:16px}
@@ -124,6 +128,7 @@ footer a{color:inherit}
   <li><i class="dot" style="background:var(--sheet);border:3px solid var(--ink)"></i><b id="mk0">Your position</b></li>
   <li><i class="dot" style="background:var(--sea)"></i>Wave data point <b id="mk1">–</b></li>
   <li><i class="dot" style="background:var(--wind)"></i>Wind data point <b id="mk2">–</b></li>
+  <li class="tip">Tap the map to set a position.</li>
   <li id="mk3li" hidden><i style="width:16px;border-top:2px dashed var(--ink)"></i>Fetch upwind <b id="mk3">–</b></li>
 </ul>
 
@@ -320,7 +325,13 @@ function drawMap(){
   const here = pos ? [pos.lat, pos.lon] : data ? [data.lat, data.lon] : null;
   if (!here) return;
   if (!map) {
-    map = L.map('map', {scrollWheelZoom:false, dragging:!L.Browser.mobile, zoomSnap:0.5});
+    map = L.map('map', {scrollWheelZoom:false, zoomSnap:0.5});
+    map.on('click', e => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'Set position here';
+      b.addEventListener('click', () => { map.closePopup(); setManual(e.latlng.lat, ((e.latlng.lng + 540) % 360) - 180); });
+      L.popup({closeButton:false, minWidth:10}).setLatLng(e.latlng).setContent(b).openOn(map);
+    });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:17, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
     mapLayer = L.layerGroup().addTo(map);
   }
@@ -499,13 +510,17 @@ function startGps(){
 $('unit').value = unit;
 $('unit').addEventListener('change', e => { unit = e.target.value; store.set('ss_unit', unit); render(); });
 $('refresh').addEventListener('click', () => load(true));
-$('gps').addEventListener('click', startGps);
+$('gps').addEventListener('click', () => { $('mlat').value = ''; $('mlon').value = ''; startGps(); });
+function setManual(la, lo){
+  if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  pos = {lat:la, lon:lo, manual:true}; store.set('ss_pos', {lat:la, lon:lo});
+  $('mlat').value = la.toFixed(4); $('mlon').value = lo.toFixed(4);
+  render(); load(true);
+}
 $('mgo').addEventListener('click', () => {
   const la = parseFloat($('mlat').value), lo = parseFloat($('mlon').value);
   if (isNaN(la) || isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { status('Enter latitude and longitude in decimal degrees, south and west as negative.', true); return; }
-  if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-  pos = {lat:la, lon:lo, manual:true}; store.set('ss_pos', {lat:la, lon:lo});
-  render(); load(true);
+  setManual(la, lo);
 });
 setInterval(() => { render(); load(false); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); load(false); } });
