@@ -14,15 +14,15 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>What's the wave height?</title>
-<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="leaflet.css">
 <style>
-@font-face{font-family:"Barlow Condensed";src:url(fonts/barlow-condensed-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
-@font-face{font-family:"Barlow Condensed";src:url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
-@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
-@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
-@font-face{font-family:"Newsreader";src:url(fonts/newsreader-latin-400-italic.woff2) format("woff2");font-weight:400;font-style:italic;font-display:swap}
-@font-face{font-family:"Newsreader";src:url(fonts/newsreader-latin-500-italic.woff2) format("woff2");font-weight:500;font-style:italic;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url(barlow-condensed-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url(barlow-condensed-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(barlow-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(barlow-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(barlow-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(newsreader-latin-400-italic.woff2) format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(newsreader-latin-500-italic.woff2) format("woff2");font-weight:500;font-style:italic;font-display:swap}
 /* Chart-table palette: pale hydrographic blue paper, engraving ink, chart magenta for wind. */
 :root{
   --paper:#EDF4F5; --sheet:#FBFDFC; --ink:#0F2B3A; --soft:#56707D; --rule:#B9CDD3;
@@ -102,13 +102,16 @@ dd{margin:0}
 .manual input{min-width:0;width:100%}
 footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;line-height:1.5;color:var(--soft)}
 footer a{color:inherit}
-.by{font:italic 500 18px var(--water);color:var(--ink);margin:0 0 6px}
+.by{font:400 13px var(--ui);color:var(--soft);margin:5px 0 0}
 </style>
 </head>
 <body>
 <main>
 <header class="mast">
-  <h1>What’s the wave height?</h1>
+  <div>
+    <h1>What’s the wave height?</h1>
+    <p class="by">by Adrian Lai, powered by Claude</p>
+  </div>
   <div class="tools">
     <select id="unit" aria-label="Wind unit"><option value="ms">m/s</option><option value="kn">kn</option><option value="kmh">km/h</option></select>
     <button id="refresh" aria-label="Refresh forecast">↻</button>
@@ -179,14 +182,13 @@ footer a{color:inherit}
 </div>
 
 <footer>
-  <p class="by">Made by Adrian Lai. Powered by Claude.</p>
   Model forecasts, not measurements. Waves come from the Open-Meteo Marine API (ECMWF WAM, Météo-France MFWAM, NOAA GFS-Wave) and wind from the Open-Meteo forecast API.
   The map shows the grid points the numbers were taken from. The fetch adjustment caps the model wind waves at what the distance to land upwind can support (Coastal Engineering Manual growth curves, Natural Earth coastline); it ignores depth, islands too small for the coastline, and how long the wind has blown. Sheltered and nearshore water is poorly resolved. Not for navigation. Your coordinates are sent to open-meteo.com to get the forecast.
   <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>. Map &copy; OpenStreetMap contributors.
 </footer>
 </main>
 
-<script src="vendor/leaflet.js"></script>
+<script src="leaflet.js"></script>
 <script src="coast.js"></script>
 <script>
 'use strict';
