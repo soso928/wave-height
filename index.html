@@ -202,7 +202,13 @@ const store = {
 let unit = store.get('ss_unit') || 'ms';
 let pos = null;            // {lat, lon, acc, sog, cog, manual}
 let data = store.get('ss_data');   // {lat, lon, at, marine, wind}
-let watchId = null, busy = false;
+let watchId = null, busy = false, gpsNote = '';
+// Shown until GPS gives a fix (indoors, permission off): the last position used, else this default.
+const DEFAULT_POS = {lat:22.1887, lon:113.7670, name:'the Hong Kong to Macau ferry route'};
+function whereMsg(){
+  if (!pos || !pos.stale) return pos && pos.manual ? 'Forecast for the position you set.' : 'Forecast for where you are now.';
+  return (gpsNote || 'Waiting for GPS.') + ' Showing ' + (pos.def ? 'the default position, ' + DEFAULT_POS.name : 'your last known position') + '.';
+}
 const ok = v => v !== null && v !== undefined && !isNaN(v);
 
 /* ---------- compass rose ---------- */
@@ -337,7 +343,7 @@ function drawMap(){
     $('mk3li').hidden = false; $('mk3').textContent = adj.fetch.mean.toFixed(0) + ' km';
   } else $('mk3li').hidden = true;
   L.circleMarker(here, {radius:7, color:ink, weight:3, fillColor:sheet, fillOpacity:1}).addTo(mapLayer);
-  $('mk0').textContent = pos ? (pos.manual ? 'Set position' : 'Your position') : 'Last position';
+  $('mk0').textContent = !pos ? 'Last position' : pos.manual ? 'Set position' : pos.stale ? (pos.def ? 'Default position' : 'Last known position') : 'Your position';
   // refit only when the picture really changes, so panning and zooming by hand is not undone
   const key = pts.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join('|');
   if (key !== mapKey) { mapKey = key; map.fitBounds(L.latLngBounds(pts).pad(0.35), {maxZoom:11}); }
@@ -348,7 +354,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawMap);
 function render(){
   $('wsu').textContent = UNITS[unit][1];
   if (pos) {
-    $('pos').textContent = degMin(pos.lat,'N','S') + '  ' + degMin(pos.lon,'E','W') + (pos.manual ? ' (set by hand)' : '');
+    $('pos').textContent = degMin(pos.lat,'N','S') + '  ' + degMin(pos.lon,'E','W') + (pos.manual ? ' (set by hand)' : pos.stale ? (pos.def ? ' (default)' : ' (last known)') : '');
     $('acc').textContent = pos.acc ? 'within ' + Math.round(pos.acc) + ' m' : '–';
     $('sog').textContent = ok(pos.sog) ? (pos.sog * 1.94384).toFixed(1) + ' kn' : '–';
     $('cogk').textContent = ok(pos.cog) ? String(Math.round(pos.cog) % 360).padStart(3,'0') + '°' : '–';
@@ -471,19 +477,22 @@ async function load(force){
   store.set('ss_data', data);
   status(m.status === 'rejected' ? 'Wind only. The wave service did not answer for this point.'
        : w.status === 'rejected' ? 'Waves only. The wind service did not answer.'
-       : 'Forecast for where you are now.', m.status === 'rejected' || w.status === 'rejected');
+       : whereMsg(), m.status === 'rejected' || w.status === 'rejected' || !!(pos && pos.stale && gpsNote));
   render();
 }
 function startGps(){
-  if (!('geolocation' in navigator)) { status('This browser cannot read GPS. Set a position below.', true); return; }
+  if (!('geolocation' in navigator)) { gpsNote = 'This browser cannot read GPS.'; status(whereMsg(), true); return; }
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-  status('Waiting for GPS…');
+  gpsNote = ''; if (!pos || pos.stale) status(whereMsg());
   watchId = navigator.geolocation.watchPosition(p => {
+    const first = !pos || pos.stale || pos.manual;
     pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, sog:p.coords.speed, cog:p.coords.heading};
+    gpsNote = ''; store.set('ss_pos', {lat:pos.lat, lon:pos.lon});
+    if (first && !busy) status(whereMsg());
     render(); load(false);
   }, e => {
-    status(e.code === 1 ? 'Location is switched off for this page. Allow it in the browser settings, or set a position below.'
-                        : 'No GPS fix yet. Set a position below if this goes on.', true);
+    gpsNote = e.code === 1 ? 'Location is switched off for this page.' : 'No GPS fix yet.';
+    if (!pos || pos.stale) status(whereMsg(), true);
   }, {enableHighAccuracy:true, maximumAge:30000, timeout:30000});
 }
 
@@ -495,13 +504,15 @@ $('mgo').addEventListener('click', () => {
   const la = parseFloat($('mlat').value), lo = parseFloat($('mlon').value);
   if (isNaN(la) || isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { status('Enter latitude and longitude in decimal degrees, south and west as negative.', true); return; }
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-  pos = {lat:la, lon:lo, manual:true};
+  pos = {lat:la, lon:lo, manual:true}; store.set('ss_pos', {lat:la, lon:lo});
   render(); load(true);
 });
 setInterval(() => { render(); load(false); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); load(false); } });
 
-if (data) { status('Showing the forecast saved earlier…'); render(); }
+{ const last = store.get('ss_pos');
+  pos = last && ok(last.lat) && ok(last.lon) ? {lat:last.lat, lon:last.lon, stale:true} : {lat:DEFAULT_POS.lat, lon:DEFAULT_POS.lon, stale:true, def:true}; }
+render(); load(false);
 startGps();
 Coast.load('coast.bin').then(render, render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
