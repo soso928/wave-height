@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="author" content="Adrian Lai">
+<meta name="description" content="Wave height, period and wind at your GPS position, from global forecast models.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wave height">
+<meta name="theme-color" content="#EDF4F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#06151D" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>What's the wave height?</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+@font-face{font-family:"Barlow Condensed";src:url(fonts/barlow-condensed-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-500-normal.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Barlow";src:url(fonts/barlow-latin-600-normal.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(fonts/newsreader-latin-400-italic.woff2) format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(fonts/newsreader-latin-500-italic.woff2) format("woff2");font-weight:500;font-style:italic;font-display:swap}
+/* Chart-table palette: pale hydrographic blue paper, engraving ink, chart magenta for wind. */
+:root{
+  --paper:#EDF4F5; --sheet:#FBFDFC; --ink:#0F2B3A; --soft:#56707D; --rule:#B9CDD3;
+  --sea:#1C6E8C; --seafill:#CFE5EC; --wind:#B3246B; --swell:#9A6C12; --warn:#A63A1E;
+  --fig:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --ui:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --water:"Newsreader",Georgia,"Times New Roman",serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#06151D; --sheet:#0B202B; --ink:#DCE9EC; --soft:#8AA3AD; --rule:#1E3B48;
+  --sea:#63BEDD; --seafill:#103B4D; --wind:#F07DB4; --swell:#E3C169; --warn:#FF9478;
+}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0;color:var(--ink);font:16px/1.4 var(--ui);-webkit-text-size-adjust:100%;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:520px;margin:0 auto;padding:14px 18px 36px}
+.water{font-family:var(--water);font-style:italic;color:var(--soft)}
+:focus-visible{outline:2px solid var(--wind);outline-offset:2px}
+
+.mast{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mast h1{font:italic 500 27px/1.05 var(--water);margin:0;letter-spacing:-.01em}
+.tools{display:flex;gap:8px}
+select,button,input{font:500 15px var(--ui);color:var(--ink);background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:7px 10px;min-height:38px}
+button{cursor:pointer}
+#status{margin:6px 0 12px;font-size:17px;min-height:24px}
+#status.bad{color:var(--warn)}
+
+#map{height:240px;margin:0 -18px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);background:var(--seafill);z-index:0;font-family:var(--ui)}
+.mapkey{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14.5px;color:var(--soft)}
+.mapkey li{display:flex;align-items:center;gap:7px}
+.mapkey b{color:var(--ink);font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+
+.read{display:grid;grid-template-columns:1fr 1fr;margin-top:16px}
+.read > div + div{border-left:1px solid var(--rule);padding-left:16px}
+.what{margin:0;font-size:17px;line-height:1.2}
+.fig{margin:2px 0 4px;font:600 76px/.95 var(--fig);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.fig i{font:500 22px var(--fig);font-style:normal;color:var(--soft);margin-left:5px}
+.waves .fig{color:var(--sea)} .winds .fig{color:var(--wind)}
+.note{margin:0;font-size:15px;color:var(--soft)}
+.note b{color:var(--ink);font-weight:600}
+
+.rose{margin:18px 0 6px;display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:center}
+.rose svg{width:150px;height:150px;display:block}
+.rose g.turn{transform-origin:100px 100px}
+.key{list-style:none;margin:0;padding:0;font-size:15px}
+.key li{display:flex;gap:10px;align-items:baseline;padding:5px 0}
+.key li + li{border-top:1px solid var(--rule)}
+.key span{flex:1}
+.key b{font:600 19px var(--fig);font-variant-numeric:tabular-nums}
+.sw{flex:none!important;width:12px;height:12px;align-self:center}
+
+table{width:100%;border-collapse:collapse;margin-top:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 0;border-top:1px solid var(--rule);text-align:right;font-size:15px}
+th:first-child,td:first-child{text-align:left}
+thead th{border-top:0;font:italic 400 15px var(--water);color:var(--soft);padding-bottom:4px}
+tbody th{font:italic 500 17px var(--water);white-space:nowrap}
+td b{font:600 21px var(--fig)}
+
+h2{font:italic 500 21px/1.2 var(--water);margin:26px 0 2px}
+.adj{display:flex;align-items:baseline;gap:12px;margin:4px 0 4px}
+.adjfig{font:500 20px var(--fig);color:var(--soft)}
+.adjfig b{font:600 44px/1 var(--fig);color:var(--sea);font-variant-numeric:tabular-nums}
+.adj .water{font-size:17px}
+#adjnote{line-height:1.45}
+.legend{font-size:14px;color:var(--soft);margin:0 0 4px}
+.legend b{font-weight:600}
+svg.chart{width:100%;height:auto;display:block}
+
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:8px 0 0;font-size:15px;font-variant-numeric:tabular-nums}
+dt{font:italic 400 16px var(--water);color:var(--soft)}
+dd{margin:0}
+#pos{font:600 21px var(--fig)}
+.manual{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+.manual input{min-width:0;width:100%}
+footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;line-height:1.5;color:var(--soft)}
+footer a{color:inherit}
+.by{font:italic 500 18px var(--water);color:var(--ink);margin:0 0 6px}
+</style>
+</head>
+<body>
+<main>
+<header class="mast">
+  <h1>What’s the wave height?</h1>
+  <div class="tools">
+    <select id="unit" aria-label="Wind unit"><option value="ms">m/s</option><option value="kn">kn</option><option value="kmh">km/h</option></select>
+    <button id="refresh" aria-label="Refresh forecast">↻</button>
+  </div>
+</header>
+<p id="status" class="water">Waiting for GPS…</p>
+
+<div id="map" role="img" aria-label="Map of your position and the forecast grid points used"></div>
+<ul class="mapkey">
+  <li><i class="dot" style="background:var(--sheet);border:3px solid var(--ink)"></i><b id="mk0">Your position</b></li>
+  <li><i class="dot" style="background:var(--sea)"></i>Wave data point <b id="mk1">–</b></li>
+  <li><i class="dot" style="background:var(--wind)"></i>Wind data point <b id="mk2">–</b></li>
+  <li id="mk3li" hidden><i style="width:16px;border-top:2px dashed var(--ink)"></i>Fetch upwind <b id="mk3">–</b></li>
+</ul>
+
+<section class="read">
+  <div class="waves">
+    <p class="what water">Combined waves</p>
+    <p class="fig"><span id="hs">–</span><i>m</i></p>
+    <p class="note"><b id="state">–</b>, mean period <b id="tm">–</b> s</p>
+  </div>
+  <div class="winds">
+    <p class="what water">Wind at 10 m</p>
+    <p class="fig"><span id="ws">–</span><i id="wsu">m/s</i></p>
+    <p class="note"><b id="bft">–</b>, gusts <b id="gust">–</b></p>
+  </div>
+</section>
+
+<figure class="rose">
+  <svg id="rose" viewBox="0 0 200 200" role="img" aria-label="Compass showing where waves and wind are coming from"></svg>
+  <ul class="key">
+    <li><i class="sw" style="background:var(--sea)"></i><span>Waves from</span><b id="wdir">–</b></li>
+    <li><i class="sw" style="background:var(--wind)"></i><span>Wind from</span><b id="wnddir">–</b></li>
+    <li><i class="sw" style="border:2px solid var(--ink)"></i><span>Your course</span><b id="cogk">–</b></li>
+  </ul>
+</figure>
+
+<table>
+  <thead><tr><th></th><th>Height</th><th>Period</th><th>From</th></tr></thead>
+  <tbody>
+    <tr><th>Combined waves</th><td><b id="cwh">–</b> m</td><td><b id="cwt">–</b> s</td><td id="cwd">–</td></tr>
+    <tr><th>Wind waves</th><td><b id="wwh">–</b> m</td><td><b id="wwt">–</b> s</td><td id="wwd">–</td></tr>
+    <tr><th>Swell waves</th><td><b id="swh">–</b> m</td><td><b id="swt">–</b> s</td><td id="swd">–</td></tr>
+  </tbody>
+</table>
+
+<h2>Adjusted for your fetch</h2>
+<p class="adj"><span class="adjfig"><b id="adjh">–</b> m</span><span id="adjlab" class="water">combined waves where you are</span></p>
+<p id="adjnote" class="note">Loading the coastline…</p>
+
+<h2>Next 48 hours</h2>
+<p class="legend"><b style="color:var(--sea)">Wave height</b> and <b style="color:var(--wind)">wind speed</b></p>
+<svg class="chart" id="chart" viewBox="0 0 340 130" role="img" aria-label="48 hour forecast of wave height and wind speed"></svg>
+
+<h2>Position</h2>
+<dl>
+  <dt>Fix</dt><dd id="pos">–</dd>
+  <dt>Accuracy</dt><dd id="acc">–</dd>
+  <dt>Speed over ground</dt><dd id="sog">–</dd>
+  <dt>Wave model point</dt><dd id="cell">–</dd>
+  <dt>Forecast fetched</dt><dd id="fetched">–</dd>
+</dl>
+<div class="manual">
+  <input id="mlat" inputmode="decimal" placeholder="Latitude 22.20" aria-label="Latitude in decimal degrees">
+  <input id="mlon" inputmode="decimal" placeholder="Longitude 113.80" aria-label="Longitude in decimal degrees">
+  <button id="mgo">Set position</button>
+  <button id="gps">Use GPS</button>
+</div>
+
+<footer>
+  <p class="by">Made by Adrian Lai. Powered by Claude.</p>
+  Model forecasts, not measurements. Waves come from the Open-Meteo Marine API (ECMWF WAM, Météo-France MFWAM, NOAA GFS-Wave) and wind from the Open-Meteo forecast API.
+  The map shows the grid points the numbers were taken from. The fetch adjustment caps the model wind waves at what the distance to land upwind can support (Coastal Engineering Manual growth curves, Natural Earth coastline); it ignores depth, islands too small for the coastline, and how long the wind has blown. Sheltered and nearshore water is poorly resolved. Not for navigation. Your coordinates are sent to open-meteo.com to get the forecast.
+  <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>. Map &copy; OpenStreetMap contributors.
+</footer>
+</main>
+
+<script src="vendor/leaflet.js"></script>
+<script src="coast.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const UNITS = {kn:[1,'kn',0], ms:[0.514444,'m/s',1], kmh:[1.852,'km/h',0]};
+const REFETCH_KM = 3, REFETCH_MIN = 30;
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+};
+let unit = store.get('ss_unit') || 'ms';
+let pos = null;            // {lat, lon, acc, sog, cog, manual}
+let data = store.get('ss_data');   // {lat, lon, at, marine, wind}
+let watchId = null, busy = false;
+const ok = v => v !== null && v !== undefined && !isNaN(v);
+
+/* ---------- compass rose ---------- */
+(function buildRose(){
+  let s = '<circle cx="100" cy="100" r="78" fill="none" stroke="var(--rule)" stroke-width="1"/>';
+  for (let d = 0; d < 360; d += 10) {
+    const major = d % 90 === 0, mid = d % 30 === 0;
+    s += `<line x1="100" y1="${major ? 14 : mid ? 18 : 20}" x2="100" y2="24" stroke="var(--ink)" stroke-width="${major ? 1.6 : .8}" opacity="${major ? 1 : mid ? .7 : .4}" transform="rotate(${d} 100 100)"/>`;
+  }
+  [['N',100,11],['E',193,104],['S',100,198],['W',7,104]].forEach(([t,x,y]) =>
+    s += `<text x="${x}" y="${y}" text-anchor="middle" font-family="var(--water)" font-style="italic" font-size="14" fill="var(--ink)">${t}</text>`);
+  // waves: a fan from the rim to the centre (they arrive spread over a range of directions)
+  s += '<g class="turn" id="rw" opacity="0"><path d="M100 100 L83 26 A78 78 0 0 1 117 26 Z" fill="var(--sea)" opacity=".28"/><path d="M100 30 V84 M100 92 l-6 -12 h12 z" stroke="var(--sea)" stroke-width="2.4" fill="var(--sea)"/></g>';
+  // wind: a single chart-magenta arrow blowing toward the centre
+  s += '<g class="turn" id="rn" opacity="0"><path d="M100 26 V86" stroke="var(--wind)" stroke-width="2.4" fill="none"/><path d="M100 97 l-6.5 -14 h13 z" fill="var(--wind)"/><path d="M100 26 l9 -7 M100 34 l9 -7" stroke="var(--wind)" stroke-width="2" fill="none"/></g>';
+  // course over ground: open triangle on the rim, pointing where you are heading
+  s += '<g class="turn" id="rc" opacity="0"><path d="M100 30 l-7 13 h14 z" fill="var(--sheet)" stroke="var(--ink)" stroke-width="1.8"/></g>';
+  s += '<circle cx="100" cy="100" r="2.5" fill="var(--ink)"/>';
+  $('rose').innerHTML = s;
+})();
+function turn(id, deg){
+  const g = $(id);
+  if (!ok(deg)) { g.style.opacity = 0; return; }
+  g.style.opacity = 1; g.style.transform = `rotate(${deg}deg)`;
+}
+
+/* ---------- formatting ---------- */
+function status(msg, bad){ const s = $('status'); s.textContent = msg; s.className = 'water' + (bad ? ' bad' : ''); }
+function fx(v, d){ return ok(v) ? Number(v).toFixed(d) : '–'; }
+function compass(deg){
+  if (!ok(deg)) return '–';
+  const n = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return n[Math.round(deg / 22.5) % 16] + ' ' + String(Math.round(deg) % 360).padStart(3,'0') + '°';
+}
+function seaState(h){
+  if (!ok(h)) return '–';
+  const t = [[0.1,'Calm'],[0.5,'Smooth'],[1.25,'Slight'],[2.5,'Moderate'],[4,'Rough'],[6,'Very rough'],[9,'High'],[14,'Very high']];
+  for (const [lim, name] of t) if (h < lim) return name;
+  return 'Phenomenal';
+}
+function beaufort(kn){
+  if (!ok(kn)) return '–';
+  const lim = [1,4,7,11,17,22,28,34,41,48,56,64];
+  let b = 0; while (b < lim.length && kn >= lim[b]) b++;
+  return 'Force ' + b;
+}
+function windOut(kn){ if (!ok(kn)) return '–'; const [f,,d] = UNITS[unit]; return (kn * f).toFixed(d); }
+function degMin(v, p, n){ const a = Math.abs(v), d = Math.floor(a), m = (a - d) * 60; return d + '°' + m.toFixed(2).padStart(5,'0') + '′' + (v >= 0 ? p : n); }
+function distKm(a, b){
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const s = Math.sin(dLat/2)**2 + Math.cos(a.lat*r) * Math.cos(b.lat*r) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+// Value of an hourly series at time t (unix s). Linear in time for scalars, nearest hour for directions.
+function at(h, key, t, nearest){
+  if (!h || !h.time || !h[key]) return null;
+  const T = h.time, V = h[key];
+  if (t <= T[0]) return V[0];
+  if (t >= T[T.length-1]) return V[T.length-1];
+  let i = 0; while (i < T.length - 2 && T[i+1] <= t) i++;
+  const a = V[i], b = V[i+1], w = (t - T[i]) / (T[i+1] - T[i]);
+  if (nearest) return w < 0.5 ? (a ?? b) : (b ?? a);
+  if (!ok(a)) return b ?? null;
+  if (!ok(b)) return a;
+  return a + (b - a) * w;
+}
+
+/* ---------- map: where you are, and which grid points the numbers come from ---------- */
+let map = null, mapLayer = null, mapKey = '';
+let adj = null, adjKey = '';
+
+/* ---------- fetch-limited adjustment of the wind waves ---------- */
+// Model wind waves can be too high when land is close upwind of you but not of the grid point.
+// Cap them at what the local fetch supports (CEM growth curves), leave swell alone, recombine.
+function adjust(here, u10, wfrom, wwh, swh, sfrom, hs){
+  const k = [here[0].toFixed(3), here[1].toFixed(3), fx(u10,1), fx(wfrom,0), fx(wwh,2), fx(swh,2), fx(sfrom,0), fx(hs,2), Coast.ready].join();
+  if (k === adjKey) return adj;
+  adjKey = k;
+  if (!Coast.ready || !ok(u10) || !ok(wfrom) || !ok(wwh)) return adj = null;
+  const fetch = Coast.fetchKm(here[0], here[1], wfrom);
+  const lim = Coast.growth(u10, fetch.mean);
+  const capped = !fetch.open && lim.H < wwh;
+  const wind = capped ? lim.H : wwh;
+  const sw = ok(swh) ? swh : 0;
+  const combined = capped ? Math.sqrt(wind * wind + sw * sw) : (ok(hs) ? hs : Math.sqrt(wind * wind + sw * sw));
+  let swellLand = null;
+  if (sw > 0.2 && ok(sfrom)) { const f = Coast.fetchKm(here[0], here[1], sfrom, 30); if (f.centre < 30) swellLand = f.centre; }
+  return adj = {fetch, lim, capped, wind, combined, wfrom, u10, swellLand};
+}
+function showAdjust(wwh){
+  const note = $('adjnote');
+  if (Coast.failed) { $('adjh').textContent = '–'; note.textContent = 'The coastline file did not load, so there is no adjustment.'; return; }
+  if (!Coast.ready) { $('adjh').textContent = '–'; note.textContent = 'Loading the coastline…'; return; }
+  if (!adj) { $('adjh').textContent = '–'; note.textContent = 'Needs both wind and wind waves from the forecast.'; return; }
+  $('adjh').textContent = fx(adj.combined, 1);
+  const u = (adj.u10 / 0.514444 * UNITS[unit][0]).toFixed(UNITS[unit][2]) + ' ' + UNITS[unit][1];
+  let t;
+  if (adj.fetch.open) t = 'Open water for at least ' + adj.fetch.maxKm + ' km upwind, so the model value stands.';
+  else if (!adj.capped) t = 'Land is ' + adj.fetch.mean.toFixed(0) + ' km upwind. That is enough fetch for the model wind waves of ' + fx(wwh,1) + ' m, so the model value stands.';
+  else t = 'Land is ' + adj.fetch.mean.toFixed(0) + ' km upwind. At ' + u + ' that fetch supports wind waves of about ' + fx(adj.lim.H,1) +
+           ' m with a peak period near ' + fx(adj.lim.Tp,1) + ' s, against ' + fx(wwh,1) + ' m in the model. Swell is left as it is.';
+  if (adj.swellLand !== null) t += ' Land lies ' + adj.swellLand.toFixed(0) + ' km away in the direction the swell comes from, so the swell here is probably lower than shown.';
+  note.textContent = t;
+}
+function cssVar(k){ return getComputedStyle(document.documentElement).getPropertyValue('--' + k).trim(); }
+function drawMap(){
+  if (!window.L) return;
+  const here = pos ? [pos.lat, pos.lon] : data ? [data.lat, data.lon] : null;
+  if (!here) return;
+  if (!map) {
+    map = L.map('map', {scrollWheelZoom:false, dragging:!L.Browser.mobile, zoomSnap:0.5});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:17, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+  }
+  mapLayer.clearLayers();
+  const ink = cssVar('ink'), sheet = cssVar('sheet'), pts = [here];
+  const point = (src, colour, keyId) => {
+    if (!src || !ok(src.latitude) || !ok(src.longitude)) { $(keyId).textContent = '–'; return; }
+    const p = [src.latitude, src.longitude]; pts.push(p);
+    L.polyline([here, p], {color:colour, weight:2, dashArray:'4 5'}).addTo(mapLayer);
+    L.circleMarker(p, {radius:7, color:sheet, weight:2, fillColor:colour, fillOpacity:1}).addTo(mapLayer);
+    $(keyId).textContent = distKm({lat:here[0], lon:here[1]}, {lat:p[0], lon:p[1]}).toFixed(0) + ' km away';
+  };
+  point(data && data.marine, cssVar('sea'), 'mk1');
+  point(data && data.wind, cssVar('wind'), 'mk2');
+  if (adj && adj.fetch && !adj.fetch.open && ok(adj.wfrom)) {
+    const d = adj.fetch.centre, end = Coast.reach(here[0], here[1], adj.wfrom, d);
+    L.polyline([here, end], {color:ink, weight:2, dashArray:'2 6'}).addTo(mapLayer);
+    if (d < adj.fetch.maxKm) L.circleMarker(end, {radius:3, color:ink, weight:2, fillColor:ink, fillOpacity:1}).addTo(mapLayer);
+    if (d <= 80) pts.push(end);
+    $('mk3li').hidden = false; $('mk3').textContent = adj.fetch.mean.toFixed(0) + ' km';
+  } else $('mk3li').hidden = true;
+  L.circleMarker(here, {radius:7, color:ink, weight:3, fillColor:sheet, fillOpacity:1}).addTo(mapLayer);
+  $('mk0').textContent = pos ? (pos.manual ? 'Set position' : 'Your position') : 'Last position';
+  // refit only when the picture really changes, so panning and zooming by hand is not undone
+  const key = pts.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join('|');
+  if (key !== mapKey) { mapKey = key; map.fitBounds(L.latLngBounds(pts).pad(0.35), {maxZoom:11}); }
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawMap);
+
+/* ---------- render ---------- */
+function render(){
+  $('wsu').textContent = UNITS[unit][1];
+  if (pos) {
+    $('pos').textContent = degMin(pos.lat,'N','S') + '  ' + degMin(pos.lon,'E','W') + (pos.manual ? ' (set by hand)' : '');
+    $('acc').textContent = pos.acc ? 'within ' + Math.round(pos.acc) + ' m' : '–';
+    $('sog').textContent = ok(pos.sog) ? (pos.sog * 1.94384).toFixed(1) + ' kn' : '–';
+    $('cogk').textContent = ok(pos.cog) ? String(Math.round(pos.cog) % 360).padStart(3,'0') + '°' : '–';
+    turn('rc', ok(pos.cog) ? pos.cog : null);
+  }
+  if (!data) { adj = null; showAdjust(null); drawMap(); return; }
+  const now = Date.now() / 1000;
+  const m = data.marine && data.marine.hourly, w = data.wind && data.wind.hourly;
+
+  const hs = at(m,'wave_height',now), tm = at(m,'wave_period',now), wd = at(m,'wave_direction',now,true);
+  const wwh = at(m,'wind_wave_height',now), wwt = at(m,'wind_wave_period',now);
+  const swh = at(m,'swell_wave_height',now), swt = at(m,'swell_wave_period',now);
+  $('hs').textContent = fx(hs,1);
+  $('state').textContent = seaState(hs);
+  $('tm').textContent = fx(tm,1);
+  $('wdir').textContent = compass(wd);
+  $('cwh').textContent = fx(hs,1); $('cwt').textContent = fx(tm,1); $('cwd').textContent = compass(wd);
+  turn('rw', wd);
+  $('wwh').textContent = fx(wwh,1); $('wwt').textContent = fx(wwt,1);
+  $('wwd').textContent = compass(at(m,'wind_wave_direction',now,true));
+  $('swh').textContent = fx(swh,1); $('swt').textContent = fx(swt,1);
+  $('swd').textContent = compass(at(m,'swell_wave_direction',now,true));
+
+
+  const ws = at(w,'wind_speed_10m',now), wnd = at(w,'wind_direction_10m',now,true);
+  $('ws').textContent = windOut(ws);
+  $('bft').textContent = beaufort(ws);
+  $('gust').textContent = windOut(at(w,'wind_gusts_10m',now)) + ' ' + UNITS[unit][1];
+  $('wnddir').textContent = compass(wnd);
+  turn('rn', wnd);
+
+  if (data.marine && data.marine.latitude !== undefined) {
+    const c = {lat:data.marine.latitude, lon:data.marine.longitude};
+    $('cell').textContent = distKm({lat:data.lat,lon:data.lon}, c).toFixed(0) + ' km away, ' + (data.marine._model || 'best match');
+  } else $('cell').textContent = '–';
+  const ageMin = Math.round((Date.now() - data.at) / 60000);
+  $('fetched').textContent = new Date(data.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) + ', ' + ageMin + ' min ago';
+  const here = pos ? [pos.lat, pos.lon] : [data.lat, data.lon];
+  adjust(here, ok(ws) ? ws * 0.514444 : null, wnd, wwh, swh, at(m,'swell_wave_direction',now,true), hs);
+  showAdjust(wwh);
+  drawMap();
+  chart(m, w, now);
+  if (m && !ok(hs)) status('No wave data here. The models treat this point as land or sheltered water.', true);
+}
+
+function chart(m, w, now){
+  const W = 340, H = 130, L = 2, R = 2, T = 16, B = 22, N = 48;
+  const ts = [], hs = [], ws = [];
+  for (let i = 0; i <= N; i++) { const t = now + i * 3600; ts.push(t); hs.push(at(m,'wave_height',t)); ws.push(at(w,'wind_speed_10m',t)); }
+  const f = UNITS[unit][0];
+  const hmax = Math.max(0.5, ...hs.filter(ok)) * 1.15, wmax = Math.max(5, ...ws.filter(ok)) * 1.15;
+  const x = i => L + (W - L - R) * i / N, y = (v, mx) => T + (H - T - B) * (1 - v / mx);
+  const path = (arr, mx) => { let d = '', pen = false;
+    arr.forEach((v, i) => { if (!ok(v)) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v, mx).toFixed(1); pen = true; });
+    return d; };
+  let s = '';
+  for (let i = 12; i < N; i += 12) {
+    const lab = new Date(ts[i] * 1000).toLocaleString([], {weekday:'short', hour:'numeric'});
+    s += `<line x1="${x(i)}" y1="${T}" x2="${x(i)}" y2="${H-B}" stroke="var(--rule)"/>`;
+    s += `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="10.5" font-family="var(--ui)" fill="var(--soft)">${lab}</text>`;
+  }
+  s += `<line x1="${L}" y1="${H-B}" x2="${W-R}" y2="${H-B}" stroke="var(--ink)" stroke-width="1"/>`;
+  const hp = path(hs, hmax);
+  if (hp) {
+    const first = hs.findIndex(ok), last = hs.length - 1 - [...hs].reverse().findIndex(ok);
+    s += `<path d="${hp}L${x(last)} ${H-B}L${x(first)} ${H-B}Z" fill="var(--seafill)"/><path d="${hp}" fill="none" stroke="var(--sea)" stroke-width="2"/>`;
+  }
+  const wp = path(ws, wmax);
+  if (wp) s += `<path d="${wp}" fill="none" stroke="var(--wind)" stroke-width="2"/>`;
+  const pk = arr => { const v = arr.filter(ok); return v.length ? Math.max(...v) : null; };
+  const hpk = pk(hs), wpk = pk(ws);
+  s += `<text x="${L}" y="11" font-size="11.5" font-family="var(--ui)" font-weight="600" fill="var(--sea)">peak ${fx(hpk,1)} m</text>`;
+  s += `<text x="${W-R}" y="11" text-anchor="end" font-size="11.5" font-family="var(--ui)" font-weight="600" fill="var(--wind)">peak ${ok(wpk) ? (wpk*f).toFixed(UNITS[unit][2]) : '–'} ${UNITS[unit][1]}</text>`;
+  $('chart').innerHTML = s;
+}
+
+/* ---------- data ---------- */
+async function getJson(url){
+  const r = await fetch(url, {cache:'no-store'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+// Nearest sea cell first; if the blended model has no waves there, retry with single global models.
+const hasWaves = j => !!(j && j.hourly && j.hourly.wave_height && j.hourly.wave_height.some(v => v !== null));
+async function getMarine(url){
+  let first = null, lastErr = null;
+  for (const model of ['', 'ncep_gfswave025', 'ecmwf_wam025']) {
+    try {
+      const j = await getJson(url + (model ? '&models=' + model : ''));
+      j._model = model || 'best match';
+      if (hasWaves(j)) return j;
+      first = first || j;
+    } catch (e) { lastErr = e; if (!model) throw e; }
+  }
+  if (first) return first;
+  throw lastErr;
+}
+async function load(force){
+  if (!pos || busy) return;
+  if (!force && data) {
+    const moved = distKm(pos, data), age = (Date.now() - data.at) / 60000;
+    if (moved < REFETCH_KM && age < REFETCH_MIN) return;
+  }
+  busy = true;
+  status('Fetching the forecast…');
+  const q = `latitude=${pos.lat.toFixed(4)}&longitude=${pos.lon.toFixed(4)}&timeformat=unixtime&forecast_days=3&cell_selection=sea`;
+  const mUrl = 'https://marine-api.open-meteo.com/v1/marine?' + q +
+    '&hourly=wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period';
+  const wUrl = 'https://api.open-meteo.com/v1/forecast?' + q +
+    '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn';
+  const [m, w] = await Promise.allSettled([getMarine(mUrl), getJson(wUrl)]);
+  busy = false;
+  if (m.status === 'rejected' && w.status === 'rejected') {
+    status(data ? 'No signal. Showing the forecast saved earlier.' : 'No signal, and no saved forecast yet.', true);
+    render(); return;
+  }
+  data = {lat:pos.lat, lon:pos.lon, at:Date.now(),
+          marine: m.status === 'fulfilled' ? m.value : null,
+          wind:   w.status === 'fulfilled' ? w.value : null};
+  store.set('ss_data', data);
+  status(m.status === 'rejected' ? 'Wind only. The wave service did not answer for this point.'
+       : w.status === 'rejected' ? 'Waves only. The wind service did not answer.'
+       : 'Forecast for where you are now.', m.status === 'rejected' || w.status === 'rejected');
+  render();
+}
+function startGps(){
+  if (!('geolocation' in navigator)) { status('This browser cannot read GPS. Set a position below.', true); return; }
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  status('Waiting for GPS…');
+  watchId = navigator.geolocation.watchPosition(p => {
+    pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, sog:p.coords.speed, cog:p.coords.heading};
+    render(); load(false);
+  }, e => {
+    status(e.code === 1 ? 'Location is switched off for this page. Allow it in the browser settings, or set a position below.'
+                        : 'No GPS fix yet. Set a position below if this goes on.', true);
+  }, {enableHighAccuracy:true, maximumAge:30000, timeout:30000});
+}
+
+$('unit').value = unit;
+$('unit').addEventListener('change', e => { unit = e.target.value; store.set('ss_unit', unit); render(); });
+$('refresh').addEventListener('click', () => load(true));
+$('gps').addEventListener('click', startGps);
+$('mgo').addEventListener('click', () => {
+  const la = parseFloat($('mlat').value), lo = parseFloat($('mlon').value);
+  if (isNaN(la) || isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { status('Enter latitude and longitude in decimal degrees, south and west as negative.', true); return; }
+  if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  pos = {lat:la, lon:lo, manual:true};
+  render(); load(true);
+});
+setInterval(() => { render(); load(false); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); load(false); } });
+
+if (data) { status('Showing the forecast saved earlier…'); render(); }
+startGps();
+Coast.load('coast.bin').then(render, render);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
