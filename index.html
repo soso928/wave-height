@@ -59,8 +59,12 @@ button{cursor:pointer}
 .mapkey b{color:var(--ink);font-weight:600}
 .dot{width:12px;height:12px;border-radius:50%;flex:none}
 .mapkey .tip{flex-basis:100%;order:9;font-family:var(--water);font-style:italic;font-size:16px}
-.leaflet-popup-content{margin:8px}
-.leaflet-popup-content button{min-height:40px;font:600 15px var(--ui)}
+.pick{display:flex;align-items:center;gap:8px;margin:10px 0 2px;flex-wrap:wrap}
+.pick[hidden]{display:none}
+.pick span{flex:1 1 100%;font:600 19px var(--fig);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pick button{flex:1}
+.pick button{min-height:44px;font-weight:600}
+#pickyes{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 
 .read{display:grid;grid-template-columns:1fr 1fr;margin-top:16px}
 .read > div + div{border-left:1px solid var(--rule);padding-left:16px}
@@ -124,11 +128,16 @@ footer a{color:inherit}
 <p id="status" class="water">Waiting for GPS…</p>
 
 <div id="map" role="img" aria-label="Map of your position and the forecast grid points used"></div>
+<p id="pick" class="pick" hidden>
+  <span id="picktxt"></span>
+  <button id="pickyes" type="button">Use this point</button>
+  <button id="pickno" type="button">Cancel</button>
+</p>
 <ul class="mapkey">
   <li><i class="dot" style="background:var(--sheet);border:3px solid var(--ink)"></i><b id="mk0">Your position</b></li>
   <li><i class="dot" style="background:var(--sea)"></i>Wave data point <b id="mk1">–</b></li>
   <li><i class="dot" style="background:var(--wind)"></i>Wind data point <b id="mk2">–</b></li>
-  <li class="tip">Tap the map to set a position.</li>
+  <li class="tip">Tap the map to choose another position.</li>
   <li id="mk3li" hidden><i style="width:16px;border-top:2px dashed var(--ink)"></i>Fetch upwind <b id="mk3">–</b></li>
 </ul>
 
@@ -190,6 +199,7 @@ footer a{color:inherit}
   Model forecasts, not measurements. Waves come from the Open-Meteo Marine API (ECMWF WAM, Météo-France MFWAM, NOAA GFS-Wave) and wind from the Open-Meteo forecast API.
   The map shows the grid points the numbers were taken from. The fetch adjustment caps the model wind waves at what the distance to land upwind can support (Coastal Engineering Manual growth curves, Natural Earth coastline); it ignores depth, islands too small for the coastline, and how long the wind has blown. Sheltered and nearshore water is poorly resolved. Not for navigation. Your coordinates are sent to open-meteo.com to get the forecast.
   <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>. Map &copy; OpenStreetMap contributors.
+  <br>Version 0.6 beta.
 </footer>
 </main>
 
@@ -319,6 +329,15 @@ function showAdjust(wwh){
   if (adj.swellLand !== null) t += ' Land lies ' + adj.swellLand.toFixed(0) + ' km away in the direction the swell comes from, so the swell here is probably lower than shown.';
   note.textContent = t;
 }
+let picked = null, pickMark = null;
+function pick(lat, lon){
+  picked = {lat, lon};
+  if (pickMark) pickMark.remove();
+  pickMark = L.circleMarker([lat, lon], {radius:9, color:cssVar('wind'), weight:3, fillColor:cssVar('sheet'), fillOpacity:.6, dashArray:'3 4'}).addTo(map);
+  $('picktxt').textContent = degMin(lat,'N','S') + '  ' + degMin(lon,'E','W');
+  $('pick').hidden = false;
+}
+function unpick(){ picked = null; if (pickMark) { pickMark.remove(); pickMark = null; } $('pick').hidden = true; }
 function cssVar(k){ return getComputedStyle(document.documentElement).getPropertyValue('--' + k).trim(); }
 function drawMap(){
   if (!window.L) return;
@@ -326,12 +345,19 @@ function drawMap(){
   if (!here) return;
   if (!map) {
     map = L.map('map', {scrollWheelZoom:false, zoomSnap:0.5});
-    map.on('click', e => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = 'Set position here';
-      b.addEventListener('click', () => { map.closePopup(); setManual(e.latlng.lat, ((e.latlng.lng + 540) % 360) - 180); });
-      L.popup({closeButton:false, minWidth:10}).setLatLng(e.latlng).setContent(b).openOn(map);
-    });
+    // Tap or click to choose a point. Touch is handled directly as well, because map click events are unreliable on some phones.
+    let lastPick = 0, t0 = null;
+    const choose = ll => { lastPick = Date.now(); pick(ll.lat, ((ll.lng + 540) % 360) - 180); };
+    map.on('click', e => { if (Date.now() - lastPick > 700) choose(e.latlng); });
+    const el = map.getContainer();
+    el.addEventListener('touchstart', e => { t0 = e.touches.length === 1 ? {x:e.touches[0].clientX, y:e.touches[0].clientY, t:Date.now()} : null; }, {passive:true});
+    el.addEventListener('touchend', e => {
+      if (!t0 || e.changedTouches.length !== 1 || e.touches.length) { t0 = null; return; }
+      const c = e.changedTouches[0], moved = Math.hypot(c.clientX - t0.x, c.clientY - t0.y), dt = Date.now() - t0.t; t0 = null;
+      if (moved > 12 || dt > 600 || (e.target.closest && e.target.closest('.leaflet-control'))) return;
+      const r = el.getBoundingClientRect();
+      choose(map.containerPointToLatLng(L.point(c.clientX - r.left, c.clientY - r.top)));
+    }, {passive:true});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:17, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
     mapLayer = L.layerGroup().addTo(map);
   }
@@ -510,7 +536,9 @@ function startGps(){
 $('unit').value = unit;
 $('unit').addEventListener('change', e => { unit = e.target.value; store.set('ss_unit', unit); render(); });
 $('refresh').addEventListener('click', () => load(true));
-$('gps').addEventListener('click', () => { $('mlat').value = ''; $('mlon').value = ''; startGps(); });
+$('pickyes').addEventListener('click', () => { const q = picked; unpick(); if (q) setManual(q.lat, q.lon); });
+$('pickno').addEventListener('click', unpick);
+$('gps').addEventListener('click', () => { unpick(); $('mlat').value = ''; $('mlon').value = ''; startGps(); });
 function setManual(la, lo){
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
   pos = {lat:la, lon:lo, manual:true}; store.set('ss_pos', {lat:la, lon:lo});
